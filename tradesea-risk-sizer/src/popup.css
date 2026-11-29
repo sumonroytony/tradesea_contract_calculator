@@ -1,0 +1,50 @@
+/* popup.css — Layout overrides for the extension action popup */
+
+body {
+  margin: 0;
+  padding: 0;
+  background: #1a1d23;
+  font-family: 'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif;
+  font-size: 13px;
+  color: #e2e8f0;
+  line-height: 1.4;
+}
+
+.ts-popup-hud {
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.ts-popup-hud:hover {
+  box-shadow: none;
+}
+
+.ts-popup-header {
+  cursor: default;
+}
+
+.ts-popup-header:active {
+  cursor: default;
+}
+
+.ts-popup-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+#startStopBtn {
+  padding: 3px 10px;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.ts-popup-full-btn {
+  width: 100%;
+  text-align: center;
+}
+
+.ts-popup-interval {
+  width: 64px;
+}

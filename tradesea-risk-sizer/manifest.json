@@ -5,6 +5,10 @@
   "description": "Auto-calculate futures contract quantity from risk, buffer, and stop loss distance on TradeSea.",
   "permissions": ["storage"],
   "host_permissions": ["https://app.tradesea.ai/*"],
+  "action": {
+    "default_title": "TradeSea Risk & Position Sizer",
+    "default_popup": "src/popup.html"
+  },
   "web_accessible_resources": [
     {
       "resources": ["src/hud.css"],

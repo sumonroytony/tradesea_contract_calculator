@@ -1,146 +1,144 @@
-# TradeSea Risk & Position Sizer — Chrome Extension
+# TradeSea Risk & Position Sizer
 
-A Manifest V3 Chrome extension that auto-calculates futures contract quantity from your risk tolerance, buffer, and stop loss distance while trading on [https://app.tradesea.ai/trade](https://app.tradesea.ai/trade).
+A simple Chrome extension for [TradeSea](https://app.tradesea.ai/trade) that automatically calculates **how many futures contracts to trade** based on your dollar risk and where you place your Stop Loss on the chart.
 
-## Features
+No math required — just drop your Stop Loss line on the chart, drag it to your level, and the extension calculates the exact contract size and can even fill it into TradeSea's Quantity box for you.
 
-- **Auto-detect instrument** — reads the active symbol from TradeSea's order panel and TradingView chart (MNQ, NQ, MES, ES, MGC, GC) with manual override
-- **Draggable SL line** — spawns a red dashed stop loss line on the TradingView chart via the Charting Library API, or tracks your own horizontal ray/line
-- **Live entry price** — scrapes Ask (for Buy) / Bid (for Sell) / Market Price from the TradeSea UI
-- **Real-time position sizing** — calculates exact contract count every 500ms with risk + buffer math
-- **Auto-fill quantity** — safely injects the calculated quantity into TradeSea's React-controlled input
-- **Native SL sync** — optionally writes the SL price into TradeSea's Stop Loss field
-- **Persistent settings** — instrument, side, risk, buffer, SL mode, toggles, and HUD position saved across reloads
-- **Shadow DOM isolation** — HUD styles never clash with TradeSea's CSS
+---
 
-## Supported Instruments
+## How to Install
 
-| Symbol | Point Value | Tick Size | Tick Value |
-|--------|------------|-----------|------------|
-| MNQ    | $2         | 0.25      | $0.50      |
-| NQ     | $20        | 0.25      | $5.00      |
-| MES    | $5         | 0.25      | $1.25      |
-| ES     | $50        | 0.25      | $12.50     |
-| MGC    | $10        | 0.10      | $1.00      |
-| GC     | $100       | 0.10      | $10.00     |
+1. Download or locate the **`tradesea-risk-sizer`** folder on your computer.
+2. Open Chrome (or Brave / Edge / Thorium) and type `chrome://extensions` in the address bar, then press **Enter**.
+3. Turn ON **Developer mode** (the switch in the top-right corner).
+4. Click **Load unpacked**.
+5. Choose the **`tradesea-risk-sizer`** folder.
+6. Go to [https://app.tradesea.ai/trade](https://app.tradesea.ai/trade). You will see the floating **Risk Sizer** panel on your screen, and you can also click the extension icon in your browser toolbar anytime.
 
-## Installation
+---
 
-1. Clone or download this `tradesea-risk-sizer/` folder
-2. Open Chrome (or Thorium / Edge / Brave) and navigate to `chrome://extensions`
-3. Enable **Developer mode** (toggle in the top-right corner)
-4. Click **Load unpacked**
-5. Select the `tradesea-risk-sizer/` folder
-6. Navigate to [https://app.tradesea.ai/trade](https://app.tradesea.ai/trade) — the HUD will appear
+## Quick Start (Step-by-Step)
 
-## How It Works
+1. **Click `▶ Start`** at the top of the panel to turn on live calculation.
+2. **Check your Risk `$` and Buf `$`** (for example: Risk `$100`, Buffer `$10`).
+3. *(Optional)* Set **`MAX Mini Contract`** if you want a hard limit on your position size.
+4. **Click `Drop SL`** — a red dashed Stop Loss line (`EXT SL`) appears on the chart.
+5. **Drag the red Stop Loss line** on the chart:
+   - Drag it **below** the current price for a **BUY** trade.
+   - Drag it **above** the current price for a **SELL** trade.
+6. Look at **Qty** in the panel — it updates automatically.
+7. Turn ON **Auto-Fill Qty** if you want the extension to type that contract number into TradeSea's Quantity box for you automatically.
 
-### Architecture
+---
 
-```
-┌─────────────────────────────────────────────────────────────┐
-│  TradeSea Page (https://app.tradesea.ai/trade)              │
-│                                                             │
-│  ┌─────────────────────┐    window.postMessage()            │
-│  │  tv-hook.js          │◄──────────────────────────────┐   │
-│  │  (MAIN world,        │───────────────────────────────►│   │
-│  │   all_frames: true)  │   TS_RISK_TV / TS_RISK_CONTENT│   │
-│  │                      │                                │   │
-│  │  • Intercepts TV     │    ┌────────────────────────┐  │   │
-│  │    widget constructor│    │  content.js             │  │   │
-│  │  • Manages SL lines  │    │  (ISOLATED world,      │  │   │
-│  │  • Reads chart data   │    │   top frame only)      │  │   │
-│  └─────────────────────┘    │                        │  │   │
-│                              │  • Builds Shadow DOM   │  │   │
-│                              │    HUD                 │  │   │
-│                              │  • Scrapes DOM prices  │  │   │
-│                              │  • Position sizing     │  │   │
-│                              │  • Auto-fills quantity  │  │   │
-│                              │  • Persists settings   │  │   │
-│                              └────────────────────────┘  │   │
-└─────────────────────────────────────────────────────────────┘
-```
+## Every Feature Explained
 
-### Position Sizing Formula
+### 1. Header Controls (Top Bar)
+- **Green / Red Dot**:
+  - **Green** = Connected to the TradingView chart (ready to drop and read your Stop Loss line).
+  - **Red** = Still loading or waiting for the chart.
+- **`▶ Start` / `⏹ Stop`**:
+  - **Start** turns on live price reading, contract calculation, and auto-filling.
+  - **Stop** pauses everything.
+- **`─` (Minimize)** *(floating panel only)*: Collapses the floating panel into a tiny bar so it takes up almost no space. Click `□` to expand it again.
+- **`✕` (Hide)** *(floating panel only)*: Hides the floating panel completely. The extension still works in the background! Click the extension icon in your browser toolbar and press **Show Floating Panel** to bring it back.
 
-```
-distancePts   = |entryPrice - slPrice|
-distanceTicks = round(distancePts / tickSize)
-riskPerContract = distancePts × pointValue
-qty           = floor((risk + buffer) / riskPerContract)
-actualRisk    = qty × riskPerContract
-```
+---
 
-The buffer allows rounding up: if N contracts costs slightly more than your base risk but within risk + buffer, it's allowed. Otherwise, it floors down to the safer count.
+### 2. Extension Toolbar Popup (Hide / Show Panel)
+Click the **TradeSea Risk & Position Sizer** icon in your Chrome toolbar (top-right of your browser) to open the popup menu.
+- It has **all the same controls and live numbers** as the floating panel.
+- At the top of the popup, there is a **`Hide Floating Panel` / `Show Floating Panel`** button so you can hide or show the on-screen panel anytime.
 
-### Stop Loss Modes
+---
 
-| Mode | Behavior |
-|------|----------|
-| **SL Line** | Extension spawns a red dashed draggable order line on the chart. Price updates in real-time as you drag it. |
-| **Chart Ray** | Reads the most recently created horizontal ray or horizontal line you drew on the chart yourself. |
+### 3. Instrument (`INST`)
+- **`AUTO`** *(default)*: Automatically detects which contract you are viewing on TradeSea (for example, `AUTO (MES)` or `AUTO (CL)`).
+- **Manual choice**: If you ever want to pick a contract yourself, open the dropdown and choose from Equity Index (`MNQ`, `NQ`, `MES`, `ES`, `MYM`, `YM`, `M2K`, `RTY`), Metals (`MGC`, `GC`, `SIL`, `SI`), or Energy (`MCL`, `CL`, `NG`).
 
-## Usage
+---
 
-1. **Select instrument** — the HUD auto-detects from the chart symbol (e.g., `CME:MES` → MES). Override manually if needed.
-2. **Set side** — AUTO reads the active Buy/Sell button. Override with BUY/SELL if detection is wrong.
-3. **Enter risk & buffer** — e.g., Risk = $100, Buffer = $10 means up to $110 total risk is acceptable.
-4. **Place stop loss** — click "Drop SL" to spawn a draggable line, or switch to "Chart Ray" mode and draw a horizontal ray on the chart.
-5. **Enable auto-fill** — toggle "Auto-Fill Qty (500ms)" ON to have the calculated quantity injected into TradeSea's Quantity field every 500ms.
-6. **Optional: Sync SL** — check "Sync TradeSea SL" to also write the SL price into TradeSea's native Stop Loss input.
+### 4. Trade Direction (`AUTO` / `BUY` / `SELL`)
+- **`AUTO`** *(default)*: Automatically decides Buy or Sell based on where your Stop Loss line is:
+  - **Stop Loss below current price** → **BUY**
+  - **Stop Loss above current price** → **SELL**
+- **`BUY` / `SELL`**: Force Buy or Sell manually if you prefer.
 
-## Debugging
+---
 
-### Console Debug Helper
+### 5. Risk `$` and Buffer (`Buf $`)
+- **Risk `$`**: The maximum dollar amount you want to risk on the trade (default: `$100`).
+- **Buf `$` (Buffer)**: Extra wiggle room in dollars (default: `$10`).
+  - *Example*: Suppose your Risk is `$100` and Buffer is `$10` (`$110` total allowed). If 1 contract risks `$54`, 2 contracts risk `$108` — because `$108` is within `$110`, the calculator allows **2 contracts** instead of dropping down to 1.
+  - If you don't want any buffer, set `Buf $` to `0`.
 
-Open DevTools (F12) and type:
+---
 
-```js
-window.__TS_RISK_DEBUG__
-```
+### 6. MAX Mini Contract (Position Size Cap)
+Sets a hard safety limit on the maximum number of contracts the calculator can output, no matter how close your Stop Loss is.
 
-This returns an object with:
-- `state` — full internal state (prices, settings, TV hook status)
-- `detectedDOM` — the DOM nodes found for Buy button, Sell button, Quantity input, etc.
-- `parsedPrices` — current bid, ask, market, and entry prices
-- `activeSymbol` — resolved instrument key (e.g., "MES")
-- `activeInstrument` — specs for the active instrument
-- `activeSide` — resolved trade side ("BUY" or "SELL")
-- `tvHookStatus` — TradingView connection status, symbol, SL price
-- `lastCalc` — last position sizing calculation result
+- **How it works for Mini contracts (`NQ`, `ES`, `GC`)**:
+  - If you set `MAX Mini Contract` to **`2`** and the Stop Loss math calculates `3` contracts, the extension automatically caps it to **`2`** contracts.
+- **How it works for Micro contracts (`MNQ`, `MES`, `MGC`)**:
+  - Micro contracts are 1/10th the size of Mini contracts, so the limit is automatically **`MAX Mini × 10`**.
+  - *Example*: If `MAX Mini Contract` is **`2`**, then on `MNQ`, `MES`, or `MGC` your maximum allowed contracts will be **`20`** (`2 × 10`).
+- **To turn off the limit**: Set it to **`0`** (or leave it empty).
+- When your position is capped by this limit, the bottom status line will show `· max N` (for example: `$60 risk · BUY · max 2`).
 
-### If TradeSea Updates Its DOM Layout
+---
 
-The extension uses **text-based DOM finders** (searching for labels like "Buy", "Sell", "Quantity", "Market Price") rather than fragile CSS class selectors. However, if TradeSea changes its UI significantly:
+### 7. Stop Loss Line (`Drop SL` / `Clear SL`)
+- **`Drop SL`**: Places a red dashed Stop Loss line (`EXT SL`) on your chart. Drag it up or down to adjust your stop distance.
+- **`Clear SL`**: Removes the Stop Loss line from the chart and resets the readout.
 
-1. Open `src/content.js` and find the `§3 DOM FINDER HELPERS` section
-2. Check `window.__TS_RISK_DEBUG__.detectedDOM` to see which elements were found (or null)
-3. Inspect the page DOM to find the new structure
-4. Update the `findByText()`, `findInputNearLabel()`, and `findTradeButtons()` functions as needed
-5. The `SELECTORS` object at the top of `content.js` is reserved for future CSS selector overrides
+---
 
-### Common Issues
+### 8. Live Readout Box
+Shows your live trade numbers at a glance:
+- **Entry**: Current Ask price (for Buy) or Bid price (for Sell).
+- **SL**: Current price of your red Stop Loss line on the chart.
+- **Dist**: Distance between Entry and SL in points and ticks.
+- **Qty**: The calculated number of contracts (green when ready, red `0` if stopped or invalid).
+- **Status line** (bottom of box): Shows your actual dollar risk and direction (e.g. `$96 risk · BUY`), or a helpful message if something is missing.
 
-| Issue | Solution |
-|-------|----------|
-| HUD doesn't appear | Check `chrome://extensions` for errors. Reload the extension. Make sure you're on `app.tradesea.ai`. |
-| TV status dot is red | TradingView widget hasn't loaded yet, or it's inside a cross-origin iframe. Wait 10-30s, then refresh. |
-| Prices show "—" | TradeSea may have changed its button/label text. Use `__TS_RISK_DEBUG__` to check DOM detection. |
-| Quantity not filling | Ensure "Auto-Fill Qty" is ON, the calculation is valid (Qty > 0), and you're not focused on the Qty input. |
-| SL line doesn't appear | The TradingView Charting Library may have `createOrderLine` disabled. The extension tries a `createShape` fallback automatically. |
+---
 
-## File Structure
+### 9. Auto-Fill Qty & Update Speed (`Update (ms)`)
+- **Auto-Fill Qty** (toggle switch):
+  - **ON**: Automatically types the calculated **Qty** into TradeSea's Quantity box. (It will pause typing while your cursor is clicked inside TradeSea's Quantity box so you can still edit it manually.)
+  - **OFF**: Calculates and displays **Qty** in the panel only, without touching TradeSea's input box.
+- **Update (ms)**: Controls how fast the extension checks prices and updates the calculation (default: **`500`** milliseconds = twice per second). You can set any value from `100` ms (very fast) to `5000` ms (every 5 seconds).
 
-```
-tradesea-risk-sizer/
-├── manifest.json        # Manifest V3 configuration
-├── src/
-│   ├── tv-hook.js       # MAIN world script — TradingView API hook
-│   ├── content.js       # ISOLATED world script — DOM sync, math, HUD
-│   └── hud.css          # Shadow DOM styles for the floating HUD
-└── README.md            # This file
-```
+---
 
-## License
+## Supported Futures Contracts
 
-MIT
+| Symbol | Name | Type | Dollar Value per Point | Tick Size | Dollar Value per Tick |
+|--------|------|------|------------------------|-----------|-----------------------|
+| **MNQ** | Micro Nasdaq-100 | Micro | $2 / pt | 0.25 | $0.50 |
+| **NQ** | E-mini Nasdaq-100 | Mini | $20 / pt | 0.25 | $5.00 |
+| **MES** | Micro S&P 500 | Micro | $5 / pt | 0.25 | $1.25 |
+| **ES** | E-mini S&P 500 | Mini | $50 / pt | 0.25 | $12.50 |
+| **MYM** | Micro Dow | Micro | $0.50 / pt | 1.00 | $0.50 |
+| **YM** | E-mini Dow | Mini | $5 / pt | 1.00 | $5.00 |
+| **M2K** | Micro Russell 2000 | Micro | $5 / pt | 0.10 | $0.50 |
+| **RTY** | E-mini Russell 2000 | Mini | $50 / pt | 0.10 | $5.00 |
+| **MGC** | Micro Gold | Micro | $10 / pt | 0.10 | $1.00 |
+| **GC** | Gold | Mini | $100 / pt | 0.10 | $10.00 |
+| **SIL** | Micro Silver | Micro | $1,000 / pt | 0.005 | $5.00 |
+| **SI** | Silver | Mini | $5,000 / pt | 0.005 | $25.00 |
+| **MCL** | Micro Crude Oil | Micro | $100 / pt | 0.01 | $1.00 |
+| **CL** | WTI Crude Oil | Mini | $1,000 / pt | 0.01 | $10.00 |
+| **NG** | Natural Gas | Mini | $10,000 / pt | 0.001 | $10.00 |
+
+---
+
+## Troubleshooting
+
+- **The panel doesn't show up**: Make sure you are on `https://app.tradesea.ai/trade`, then refresh the page. If you hid it earlier, click the extension icon in your browser toolbar and press **Show Floating Panel**.
+- **The dot stays red**: Refresh the TradeSea page and wait a few seconds for the chart to finish loading.
+- **Qty says `0` with a warning**:
+  - Make sure you clicked **`▶ Start`**.
+  - Make sure you clicked **`Drop SL`** and placed the red line on the chart.
+  - Check that your Risk `$` + Buf `$` is large enough for at least 1 contract at that Stop Loss distance.
+- **Quantity isn't filling into TradeSea**: Make sure **Auto-Fill Qty** is switched **ON**, **`▶ Start`** is active, and your cursor isn't clicked inside TradeSea's Quantity box.

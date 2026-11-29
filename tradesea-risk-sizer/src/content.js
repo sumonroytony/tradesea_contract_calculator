@@ -22,12 +22,21 @@
   // ════════════════════════════════════════════════════════════════════════════
 
   const INSTRUMENTS = {
-    MNQ: { pointValue: 2, tickSize: 0.25, tickValue: 0.5 },
-    NQ: { pointValue: 20, tickSize: 0.25, tickValue: 5.0 },
-    MES: { pointValue: 5, tickSize: 0.25, tickValue: 1.25 },
-    ES: { pointValue: 50, tickSize: 0.25, tickValue: 12.5 },
-    MGC: { pointValue: 10, tickSize: 0.1, tickValue: 1.0 },
-    GC: { pointValue: 100, tickSize: 0.1, tickValue: 10.0 },
+    MNQ: { pointValue: 2, tickSize: 0.25, tickValue: 0.5, isMicro: true },
+    NQ: { pointValue: 20, tickSize: 0.25, tickValue: 5.0, isMicro: false },
+    MES: { pointValue: 5, tickSize: 0.25, tickValue: 1.25, isMicro: true },
+    ES: { pointValue: 50, tickSize: 0.25, tickValue: 12.5, isMicro: false },
+    MYM: { pointValue: 0.5, tickSize: 1, tickValue: 0.5, isMicro: true },
+    YM: { pointValue: 5, tickSize: 1, tickValue: 5.0, isMicro: false },
+    M2K: { pointValue: 5, tickSize: 0.1, tickValue: 0.5, isMicro: true },
+    RTY: { pointValue: 50, tickSize: 0.1, tickValue: 5.0, isMicro: false },
+    MGC: { pointValue: 10, tickSize: 0.1, tickValue: 1.0, isMicro: true },
+    GC: { pointValue: 100, tickSize: 0.1, tickValue: 10.0, isMicro: false },
+    SIL: { pointValue: 1000, tickSize: 0.005, tickValue: 5.0, isMicro: true },
+    SI: { pointValue: 5000, tickSize: 0.005, tickValue: 25.0, isMicro: false },
+    MCL: { pointValue: 100, tickSize: 0.01, tickValue: 1.0, isMicro: true },
+    CL: { pointValue: 1000, tickSize: 0.01, tickValue: 10.0, isMicro: false },
+    NG: { pointValue: 10000, tickSize: 0.001, tickValue: 10.0, isMicro: false },
   };
 
   const INSTRUMENT_KEYS = Object.keys(INSTRUMENTS);
@@ -340,6 +349,7 @@
     buffer,
     pointValue,
     tickSize,
+    maxContracts = 0,
   }) {
     if (
       !Number.isFinite(entryPrice) ||
@@ -393,14 +403,22 @@
     }
 
     // Buffer rule: if (N contracts risk) <= (risk + buffer), allow N; otherwise floor down
-    const qty = Math.floor((risk + buffer) / riskPerContract);
+    let qty = Math.floor((risk + buffer) / riskPerContract);
+    let capped = false;
+    if (Number.isFinite(maxContracts) && maxContracts > 0 && qty > maxContracts) {
+      qty = maxContracts;
+      capped = true;
+    }
     const actualRisk = +(qty * riskPerContract).toFixed(2);
 
+    const decimals = tickSize < 0.01 ? 3 : 2;
     return {
       qty,
       actualRisk,
-      distancePts: +distancePts.toFixed(2),
+      distancePts: +distancePts.toFixed(decimals),
       distanceTicks,
+      capped,
+      maxContracts: maxContracts > 0 ? maxContracts : 0,
       valid: qty > 0,
       reason: qty > 0 ? 'OK' : 'Risk + buffer too small for 1 contract',
     };
@@ -454,9 +472,11 @@
     sideMode: 'AUTO', // 'AUTO' | 'BUY' | 'SELL'
     risk: 100,
     buffer: 10,
+    maxMiniContracts: 0, // 0 = unlimited; micro instruments get maxMiniContracts * 10
     autoSync: false,
     updateInterval: 500, // ms — adjustable from HUD
     running: false, // Start/Stop master toggle
+    hudVisible: true, // Floating HUD visibility
     hudX: 20,
     hudY: 100,
 
@@ -495,6 +515,11 @@
         if (saved.sideMode !== undefined) state.sideMode = saved.sideMode;
         if (Number.isFinite(saved.risk)) state.risk = saved.risk;
         if (Number.isFinite(saved.buffer)) state.buffer = saved.buffer;
+        if (
+          Number.isFinite(saved.maxMiniContracts) &&
+          saved.maxMiniContracts >= 0
+        )
+          state.maxMiniContracts = saved.maxMiniContracts;
         if (saved.autoSync !== undefined) state.autoSync = !!saved.autoSync;
         if (
           Number.isFinite(saved.updateInterval) &&
@@ -502,6 +527,7 @@
         )
           state.updateInterval = saved.updateInterval;
         if (saved.running !== undefined) state.running = !!saved.running;
+        if (saved.hudVisible !== undefined) state.hudVisible = !!saved.hudVisible;
         if (Number.isFinite(saved.hudX)) state.hudX = saved.hudX;
         if (Number.isFinite(saved.hudY)) state.hudY = saved.hudY;
       }
@@ -518,9 +544,11 @@
           sideMode: state.sideMode,
           risk: state.risk,
           buffer: state.buffer,
+          maxMiniContracts: state.maxMiniContracts,
           autoSync: state.autoSync,
           updateInterval: state.updateInterval,
           running: state.running,
+          hudVisible: state.hudVisible,
           hudX: state.hudX,
           hudY: state.hudY,
         },
@@ -543,6 +571,7 @@
 
   let shadowRoot = null;
   let hudEl = null;
+  let hostEl = null;
 
   // HUD element references
   const refs = {};
@@ -550,6 +579,7 @@
   function createHUD() {
     // Create host element
     const host = document.createElement('div');
+    hostEl = host;
     host.id = 'ts-risk-sizer-host';
     host.style.cssText =
       'all: initial; position: fixed; z-index: 999999; pointer-events: auto;';
@@ -576,6 +606,7 @@
         <div style="display:flex;align-items:center;gap:6px;">
           <button class="ts-hud-btn" data-ref="startStopBtn" style="padding:3px 10px;font-size:11px;font-weight:600;">▶ Start</button>
           <button class="ts-hud-minimize" data-ref="minimizeBtn" title="Minimize">─</button>
+          <button class="ts-hud-minimize" data-ref="hideBtn" title="Hide floating panel">✕</button>
         </div>
       </div>
 
@@ -591,8 +622,17 @@
             <option value="NQ">NQ ($20/pt)</option>
             <option value="MES">MES ($5/pt)</option>
             <option value="ES">ES ($50/pt)</option>
+            <option value="MYM">MYM ($0.50/pt)</option>
+            <option value="YM">YM ($5/pt)</option>
+            <option value="M2K">M2K ($5/pt)</option>
+            <option value="RTY">RTY ($50/pt)</option>
             <option value="MGC">MGC ($10/pt)</option>
             <option value="GC">GC ($100/pt)</option>
+            <option value="SIL">SIL ($1k/pt)</option>
+            <option value="SI">SI ($5k/pt)</option>
+            <option value="MCL">MCL ($100/pt)</option>
+            <option value="CL">CL ($1k/pt)</option>
+            <option value="NG">NG ($10k/pt)</option>
           </select>
           <div class="ts-hud-side-group" data-ref="sideGroup">
             <button class="ts-hud-btn" data-side="AUTO" data-ref="sideAuto">AUTO</button>
@@ -607,6 +647,12 @@
           <input class="ts-hud-input" type="number" min="0" step="10" data-ref="riskInput" placeholder="100">
           <span class="ts-hud-label">Buf $</span>
           <input class="ts-hud-input" type="number" min="0" step="5" data-ref="bufferInput" placeholder="10">
+        </div>
+
+        <!-- Row 2b: MAX Mini Contract -->
+        <div class="ts-hud-row" style="justify-content:space-between;">
+          <span class="ts-hud-label" style="min-width:auto;" title="0 = no limit. Micro contracts allow MAX Mini × 10.">MAX Mini Contract</span>
+          <input class="ts-hud-input" type="number" min="0" step="1" data-ref="maxMiniInput" placeholder="0">
         </div>
 
         <!-- Row 3: SL Controls -->
@@ -678,6 +724,13 @@
         : '─';
     });
 
+    // Hide floating panel
+    refs.hideBtn.addEventListener('click', () => {
+      state.hudVisible = false;
+      updateHudVisibility();
+      saveSettings();
+    });
+
     // Start / Stop button
     refs.startStopBtn.addEventListener('click', () => {
       state.running = !state.running;
@@ -696,7 +749,12 @@
     let dragOffsetY = 0;
 
     refs.header.addEventListener('mousedown', (e) => {
-      if (e.target === refs.minimizeBtn) return;
+      if (
+        e.target === refs.minimizeBtn ||
+        e.target === refs.hideBtn ||
+        e.target === refs.startStopBtn
+      )
+        return;
       isDragging = true;
       dragOffsetX = e.clientX - host.offsetLeft;
       dragOffsetY = e.clientY - host.offsetTop;
@@ -759,43 +817,27 @@
       }
     });
 
-    function resetSlState() {
-      state.slLineSpawned = false;
-      state.tvSlPrice = NaN;
-      state.slPrice = NaN;
-      refs.slActionBtn.textContent = 'Drop SL';
-      refs.slActionBtn.classList.remove('danger');
-      refs.slActionBtn.classList.add('primary');
-      if (refs.readSL) refs.readSL.textContent = '—';
-      if (refs.readDist) refs.readDist.textContent = '—';
-      if (refs.readQty) {
-        refs.readQty.textContent = '0';
-        refs.readQty.classList.add('zero');
+    // MAX Mini Contract input
+    refs.maxMiniInput.addEventListener('input', () => {
+      const raw = refs.maxMiniInput.value.trim();
+      if (raw === '') {
+        state.maxMiniContracts = 0;
+        debouncedSave();
+        return;
       }
-    }
+      const val = parseInt(raw, 10);
+      if (Number.isFinite(val) && val >= 0) {
+        state.maxMiniContracts = val;
+        debouncedSave();
+      }
+    });
 
     // SL action button (Drop / Clear)
     refs.slActionBtn.addEventListener('click', () => {
       if (state.slLineSpawned) {
-        postToTvHook('REMOVE_SL_LINE');
-        resetSlState();
+        clearSlLine();
       } else {
-        // Drop SL line
-        const activeSide = getActiveSide();
-        const entry = state.entryPrice;
-        if (!Number.isFinite(entry)) {
-          console.warn('[TS Risk] Cannot drop SL line — no entry price');
-          return;
-        }
-        // Place SL slightly away from entry
-        const inst = getActiveInstrument();
-        const offset = inst ? inst.tickSize * 20 : 2; // 20 ticks away
-        const slPrice = activeSide === 'BUY' ? entry - offset : entry + offset;
-        postToTvHook('SPAWN_SL_LINE', { price: slPrice });
-        state.slLineSpawned = true;
-        refs.slActionBtn.textContent = 'Clear SL';
-        refs.slActionBtn.classList.remove('primary');
-        refs.slActionBtn.classList.add('danger');
+        dropSlLine();
       }
     });
 
@@ -821,14 +863,60 @@
     applySettingsToUI();
   }
 
+  function updateHudVisibility() {
+    if (hostEl) {
+      hostEl.style.display = state.hudVisible ? '' : 'none';
+    }
+  }
+
+  function dropSlLine() {
+    const activeSide = getActiveSide();
+    const entry = state.entryPrice;
+    if (!Number.isFinite(entry)) {
+      console.warn('[TS Risk] Cannot drop SL line — no entry price');
+      return false;
+    }
+    const inst = getActiveInstrument();
+    const offset = inst ? inst.tickSize * 20 : 2;
+    const slPrice = activeSide === 'BUY' ? entry - offset : entry + offset;
+    postToTvHook('SPAWN_SL_LINE', { price: slPrice });
+    state.slLineSpawned = true;
+    if (refs.slActionBtn) {
+      refs.slActionBtn.textContent = 'Clear SL';
+      refs.slActionBtn.classList.remove('primary');
+      refs.slActionBtn.classList.add('danger');
+    }
+    return true;
+  }
+
+  function clearSlLine() {
+    postToTvHook('REMOVE_SL_LINE');
+    state.slLineSpawned = false;
+    state.tvSlPrice = NaN;
+    state.slPrice = NaN;
+    if (refs.slActionBtn) {
+      refs.slActionBtn.textContent = 'Drop SL';
+      refs.slActionBtn.classList.remove('danger');
+      refs.slActionBtn.classList.add('primary');
+    }
+    if (refs.readSL) refs.readSL.textContent = '—';
+    if (refs.readDist) refs.readDist.textContent = '—';
+    if (refs.readQty) {
+      refs.readQty.textContent = '0';
+      refs.readQty.classList.add('zero');
+    }
+  }
+
   function applySettingsToUI() {
     refs.instrumentSelect.value = state.instrumentMode;
     refs.riskInput.value = state.risk;
     refs.bufferInput.value = state.buffer;
+    refs.maxMiniInput.value = state.maxMiniContracts;
     refs.autoSyncToggle.checked = state.autoSync;
     refs.intervalInput.value = state.updateInterval;
     updateSideButtons();
     updateStartStopButton();
+    updateHudVisibility();
   }
 
   function updateSideButtons() {
@@ -978,6 +1066,10 @@
 
     // 6. Calculate
     const inst = getActiveInstrument();
+    const maxContracts =
+      state.maxMiniContracts > 0
+        ? Math.floor(state.maxMiniContracts * (inst.isMicro ? 10 : 1))
+        : 0;
     const calc = calculateContracts({
       entryPrice: state.entryPrice,
       slPrice: state.slPrice,
@@ -986,6 +1078,7 @@
       buffer: state.buffer,
       pointValue: inst.pointValue,
       tickSize: inst.tickSize,
+      maxContracts,
     });
     state.lastCalc = calc;
 
@@ -1014,7 +1107,7 @@
     refs.readEntry.textContent = Number.isFinite(state.entryPrice)
       ? state.entryPrice.toLocaleString('en-US', {
           minimumFractionDigits: 2,
-          maximumFractionDigits: 2,
+          maximumFractionDigits: 4,
         })
       : '—';
 
@@ -1022,7 +1115,7 @@
     refs.readSL.textContent = Number.isFinite(state.slPrice)
       ? state.slPrice.toLocaleString('en-US', {
           minimumFractionDigits: 2,
-          maximumFractionDigits: 2,
+          maximumFractionDigits: 4,
         })
       : '—';
 
@@ -1039,7 +1132,8 @@
 
     // Reason / actual risk
     if (calc.valid) {
-      refs.readReason.textContent = `$${calc.actualRisk} risk · ${side}`;
+      const capText = calc.capped ? ` · max ${calc.maxContracts}` : '';
+      refs.readReason.textContent = `$${calc.actualRisk} risk · ${side}${capText}`;
       refs.readReason.classList.remove('warning');
       refs.readReason.style.color = '#94a3b8';
     } else {
@@ -1223,7 +1317,88 @@
   }
 
   // ════════════════════════════════════════════════════════════════════════════
-  // §16  INITIALIZATION
+  // §16  POPUP / STORAGE SYNC
+  // ════════════════════════════════════════════════════════════════════════════
+
+  function getSerializableState() {
+    return {
+      tvConnected: state.tvConnected,
+      detectedInstrument: state.detectedInstrument,
+      activeInstrumentKey: getActiveInstrumentKey(),
+      activeSide: getActiveSide(),
+      entryPrice: state.entryPrice,
+      slPrice: state.slPrice,
+      slLineSpawned: state.slLineSpawned,
+      lastCalc: state.lastCalc,
+      instrumentMode: state.instrumentMode,
+      sideMode: state.sideMode,
+      risk: state.risk,
+      buffer: state.buffer,
+      maxMiniContracts: state.maxMiniContracts,
+      autoSync: state.autoSync,
+      updateInterval: state.updateInterval,
+      running: state.running,
+      hudVisible: state.hudVisible,
+    };
+  }
+
+  chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+    if (!message || !message.type) return;
+
+    switch (message.type) {
+      case 'GET_STATE':
+        sendResponse({ ok: true, state: getSerializableState() });
+        break;
+      case 'DROP_SL': {
+        const ok = dropSlLine();
+        sendResponse({ ok, state: getSerializableState() });
+        break;
+      }
+      case 'CLEAR_SL':
+        clearSlLine();
+        sendResponse({ ok: true, state: getSerializableState() });
+        break;
+    }
+  });
+
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area !== 'local' || !changes[STORAGE_KEY]) return;
+    const next = changes[STORAGE_KEY].newValue;
+    if (!next) return;
+
+    const prevRunning = state.running;
+    const prevInterval = state.updateInterval;
+
+    if (next.instrumentMode !== undefined)
+      state.instrumentMode = next.instrumentMode;
+    if (next.sideMode !== undefined) state.sideMode = next.sideMode;
+    if (Number.isFinite(next.risk)) state.risk = next.risk;
+    if (Number.isFinite(next.buffer)) state.buffer = next.buffer;
+    if (
+      Number.isFinite(next.maxMiniContracts) &&
+      next.maxMiniContracts >= 0
+    ) {
+      state.maxMiniContracts = next.maxMiniContracts;
+    }
+    if (next.autoSync !== undefined) state.autoSync = !!next.autoSync;
+    if (Number.isFinite(next.updateInterval) && next.updateInterval >= 100) {
+      state.updateInterval = next.updateInterval;
+    }
+    if (next.running !== undefined) state.running = !!next.running;
+    if (next.hudVisible !== undefined) state.hudVisible = !!next.hudVisible;
+
+    if (refs.instrumentSelect) applySettingsToUI();
+
+    if (state.running !== prevRunning) {
+      if (state.running) restartUpdateLoop();
+      else stopUpdateLoop();
+    } else if (state.running && state.updateInterval !== prevInterval) {
+      restartUpdateLoop();
+    }
+  });
+
+  // ════════════════════════════════════════════════════════════════════════════
+  // §17  INITIALIZATION
   // ════════════════════════════════════════════════════════════════════════════
 
   async function init() {

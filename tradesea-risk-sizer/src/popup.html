@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>TradeSea Risk &amp; Position Sizer</title>
+  <link rel="stylesheet" href="hud.css">
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <div class="ts-hud ts-popup-hud">
+    <!-- Header -->
+    <div class="ts-hud-header ts-popup-header">
+      <div class="ts-hud-title">
+        <span class="ts-hud-status-dot" id="statusDot" title="TradingView connection status"></span>
+        <span>Risk Sizer</span>
+      </div>
+      <div class="ts-popup-header-actions">
+        <button class="ts-hud-btn primary" id="startStopBtn">▶ Start</button>
+      </div>
+    </div>
+
+    <!-- Body -->
+    <div class="ts-hud-body">
+      <!-- Row 0: Floating Panel Visibility -->
+      <div class="ts-hud-row">
+        <button class="ts-hud-btn ts-popup-full-btn" id="toggleHudBtn">Hide Floating Panel</button>
+      </div>
+
+      <!-- Row 1: Instrument & Side -->
+      <div class="ts-hud-row">
+        <span class="ts-hud-label">Inst</span>
+        <select class="ts-hud-select" id="instrumentSelect">
+          <option value="AUTO">AUTO</option>
+          <option value="MNQ">MNQ ($2/pt)</option>
+          <option value="NQ">NQ ($20/pt)</option>
+          <option value="MES">MES ($5/pt)</option>
+          <option value="ES">ES ($50/pt)</option>
+          <option value="MYM">MYM ($0.50/pt)</option>
+          <option value="YM">YM ($5/pt)</option>
+          <option value="M2K">M2K ($5/pt)</option>
+          <option value="RTY">RTY ($50/pt)</option>
+          <option value="MGC">MGC ($10/pt)</option>
+          <option value="GC">GC ($100/pt)</option>
+          <option value="SIL">SIL ($1k/pt)</option>
+          <option value="SI">SI ($5k/pt)</option>
+          <option value="MCL">MCL ($100/pt)</option>
+          <option value="CL">CL ($1k/pt)</option>
+          <option value="NG">NG ($10k/pt)</option>
+        </select>
+        <div class="ts-hud-side-group" id="sideGroup">
+          <button class="ts-hud-btn" data-side="AUTO" id="sideAuto">AUTO</button>
+          <button class="ts-hud-btn" data-side="BUY" id="sideBuy">BUY</button>
+          <button class="ts-hud-btn" data-side="SELL" id="sideSell">SELL</button>
+        </div>
+      </div>
+
+      <!-- Row 2: Risk & Buffer -->
+      <div class="ts-hud-row">
+        <span class="ts-hud-label">Risk $</span>
+        <input class="ts-hud-input" type="number" min="0" step="10" id="riskInput" placeholder="100">
+        <span class="ts-hud-label">Buf $</span>
+        <input class="ts-hud-input" type="number" min="0" step="5" id="bufferInput" placeholder="10">
+      </div>
+
+      <!-- Row 2b: MAX Mini Contract -->
+      <div class="ts-hud-row" style="justify-content:space-between;">
+        <span class="ts-hud-label" style="min-width:auto;" title="0 = no limit. Micro contracts allow MAX Mini × 10.">MAX Mini Contract</span>
+        <input class="ts-hud-input" type="number" min="0" step="1" id="maxMiniInput" placeholder="0">
+      </div>
+
+      <!-- Row 3: SL Controls -->
+      <div class="ts-hud-row">
+        <button class="ts-hud-btn primary ts-popup-full-btn" id="slActionBtn">Drop SL</button>
+      </div>
+
+      <!-- Row 4: Live Readout -->
+      <div class="ts-hud-readout">
+        <div class="ts-hud-readout-line">
+          <span class="ts-hud-readout-label">Entry</span>
+          <span class="ts-hud-readout-value" id="readEntry">—</span>
+        </div>
+        <div class="ts-hud-readout-line">
+          <span class="ts-hud-readout-label">SL</span>
+          <span class="ts-hud-readout-value" id="readSL">—</span>
+        </div>
+        <div class="ts-hud-readout-line">
+          <span class="ts-hud-readout-label">Dist</span>
+          <span class="ts-hud-readout-value" id="readDist">—</span>
+        </div>
+        <hr class="ts-hud-readout-divider">
+        <div class="ts-hud-readout-line">
+          <span class="ts-hud-readout-label">Qty</span>
+          <span class="ts-hud-readout-value qty zero" id="readQty">0</span>
+        </div>
+        <div class="ts-hud-readout-line">
+          <span class="ts-hud-readout-value warning" id="readReason">Open TradeSea to sync</span>
+        </div>
+      </div>
+
+      <!-- Footer -->
+      <div class="ts-hud-footer">
+        <div class="ts-hud-toggle-row">
+          <span class="ts-hud-toggle-label">Auto-Fill Qty</span>
+          <label class="ts-hud-switch">
+            <input type="checkbox" id="autoSyncToggle">
+            <span class="ts-hud-switch-track"></span>
+          </label>
+        </div>
+        <div class="ts-hud-toggle-row">
+          <span class="ts-hud-toggle-label">Update (ms)</span>
+          <input class="ts-hud-input ts-popup-interval" type="number" min="100" max="5000" step="100" id="intervalInput" placeholder="500">
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="popup.js"></script>
+</body>
+</html>
