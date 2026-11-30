@@ -6,14 +6,34 @@ No math required — just drop your Stop Loss line on the chart, drag it to your
 
 ---
 
-## How to Install
+## How to Install & Run on Your PC (100% Free — No Store Needed)
 
-1. Download or locate the **`tradesea-risk-sizer`** folder on your computer.
-2. Open Chrome (or Brave / Edge / Thorium) and type `chrome://extensions` in the address bar, then press **Enter**.
-3. Turn ON **Developer mode** (the switch in the top-right corner).
-4. Click **Load unpacked**.
-5. Choose the **`tradesea-risk-sizer`** folder.
-6. Go to [https://app.tradesea.ai/trade](https://app.tradesea.ai/trade). You will see the floating **Risk Sizer** panel on your screen, and you can also click the extension icon in your browser toolbar anytime.
+You do **not** need the Chrome Web Store to use this extension. Anyone can install it in under 1 minute on **Google Chrome, Brave, Microsoft Edge, Opera, or Thorium** (Windows, Mac, or Linux).
+
+### Step 1: Download the Extension
+1. Go to the GitHub page: [https://github.com/sumonroytony/tradesea_contract_calculator](https://github.com/sumonroytony/tradesea_contract_calculator)
+2. Click the green **`<> Code`** button, then click **`Download ZIP`**.
+3. **Unzip / Extract** the downloaded file (`tradesea_contract_calculator-main.zip`) to a permanent folder on your computer (for example, `Documents/tradesea_contract_calculator-main`).
+   > **Important:** Do **not** delete this folder after installing — Chrome loads the extension directly from it.
+
+### Step 2: Load It Into Your Browser
+1. Open Chrome (or Brave / Edge) and type **`chrome://extensions`** in the address bar, then press **Enter**.
+   *(For Microsoft Edge, you can also use `edge://extensions`.)*
+2. Turn **ON** **Developer mode** (the toggle switch in the top-right corner).
+3. Click the **`Load unpacked`** button (top-left).
+4. Open the extracted folder and select the **`tradesea-risk-sizer`** subfolder (the folder that contains `manifest.json`).
+5. Click **Select Folder**. You will now see **TradeSea Risk & Position Sizer** enabled in your extensions list!
+
+### Step 3: Pin the Icon & Open TradeSea
+1. Click the **puzzle piece icon** (Extensions) at the top-right of Chrome and click the **pin icon** next to **TradeSea Risk & Position Sizer** so it stays visible in your toolbar.
+2. Go to [https://app.tradesea.ai/trade](https://app.tradesea.ai/trade) (or refresh the tab if it's already open).
+3. The floating **Risk Sizer** panel will appear on your screen!
+
+### How to Update Later
+If a new version is released on GitHub:
+1. Download and extract the new ZIP (or run `git pull` if you cloned the repo), replacing the old files.
+2. Go to `chrome://extensions` and click the **Reload (↻)** button on **TradeSea Risk & Position Sizer**.
+3. Refresh your TradeSea tab.
 
 ---
 

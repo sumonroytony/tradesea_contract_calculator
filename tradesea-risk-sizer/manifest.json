@@ -3,10 +3,20 @@
   "name": "TradeSea Risk & Position Sizer",
   "version": "1.0.0",
   "description": "Auto-calculate futures contract quantity from risk, buffer, and stop loss distance on TradeSea.",
+  "icons": {
+    "16": "icons/icon-16.png",
+    "48": "icons/icon-48.png",
+    "128": "icons/icon-128.png"
+  },
   "permissions": ["storage"],
   "host_permissions": ["https://app.tradesea.ai/*"],
   "action": {
     "default_title": "TradeSea Risk & Position Sizer",
+    "default_icon": {
+      "16": "icons/icon-16.png",
+      "48": "icons/icon-48.png",
+      "128": "icons/icon-128.png"
+    },
     "default_popup": "src/popup.html"
   },
   "web_accessible_resources": [
