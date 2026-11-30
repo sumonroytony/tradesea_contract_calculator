@@ -4,6 +4,8 @@ A simple Chrome extension for [TradeSea](https://app.tradesea.ai/trade) that aut
 
 No math required — just drop your Stop Loss line on the chart, drag it to your level, and the extension calculates the exact contract size and can even fill it into TradeSea's Quantity box for you.
 
+![TradeSea Risk Sizer Panel](assets/hud-screenshot.png)
+
 ---
 
 ## How to Install & Run on Your PC (100% Free — No Store Needed)
