@@ -20,10 +20,10 @@
   // ── State ─────────────────────────────────────────────────────────────────
   let tvWidget = null;
   let chartReady = false;
-  let slOrderLine = null;       // createOrderLine() reference
-  let slShapeId = null;         // createShape() fallback entityId
+  let slShapeId = null; // createShape() entityId
   let lastSymbol = '';
   let lastSlPrice = NaN;
+  let initialCleanupCancelled = false;
 
   const SOURCE = 'TS_RISK_TV';
 
@@ -33,7 +33,9 @@
   function post(payload) {
     try {
       window.top.postMessage({ source: SOURCE, ...payload }, '*');
-    } catch (_) { /* cross-origin top — ignore */ }
+    } catch (_) {
+      /* cross-origin top — ignore */
+    }
   }
 
   /** Safely get the active chart from the widget. */
@@ -50,52 +52,19 @@
   function readSymbol() {
     const chart = getChart();
     if (!chart) return '';
-    try { return chart.symbol() || ''; } catch (_) { return ''; }
-  }
-
-  // ── SL Line: Order Line (primary) ────────────────────────────────────────
-
-  function spawnOrderLine(price) {
-    const chart = getChart();
-    if (!chart) return false;
     try {
-      removeSlLine(); // clean up any previous
-      slOrderLine = chart.createOrderLine()
-        .setPrice(price)
-        .setQuantity('')
-        .setText('EXT SL')
-        .setLineColor('#ef4444')
-        .setBodyBackgroundColor('#ef4444')
-        .setBodyTextColor('#ffffff')
-        .setBodyBorderColor('#ef4444')
-        .setQuantityBackgroundColor('#ef4444')
-        .setQuantityTextColor('#ffffff')
-        .setQuantityBorderColor('#ef4444')
-        .setLineStyle(2) // dashed
-        .setLineWidth(2)
-        .setEditable(true)
-        .setDraggable(true)
-        .onMove(function () {
-          try {
-            const p = slOrderLine.getPrice();
-            lastSlPrice = p;
-            post({ type: 'SL_MOVED', slPrice: p });
-          } catch (_) {}
-        });
-      lastSlPrice = price;
-      post({ type: 'SL_MOVED', slPrice: price });
-      return true;
-    } catch (e) {
-      console.warn('[TS Risk] createOrderLine failed, trying shape fallback:', e);
-      return false;
+      return chart.symbol() || '';
+    } catch (_) {
+      return '';
     }
   }
 
-  // ── SL Line: Shape Fallback ───────────────────────────────────────────────
+  // ── SL Line (horizontal_line shape) ───────────────────────────────────────
 
   function spawnShapeLine(price) {
     const chart = getChart();
     if (!chart) return false;
+    initialCleanupCancelled = true;
     try {
       removeSlLine();
       const result = chart.createShape(
@@ -108,19 +77,21 @@
             linestyle: 2,
             linewidth: 2,
             showLabel: true,
-            text: 'EXT SL'
-          }
+            text: 'EXT SL',
+          },
         }
       );
       if (result) {
         // TradingView v20+ returns a Promise<EntityId>; older versions return EntityId directly
-        Promise.resolve(result).then((id) => {
-          if (id) {
-            slShapeId = id;
-            lastSlPrice = price;
-            post({ type: 'SL_MOVED', slPrice: price });
-          }
-        }).catch(() => {});
+        Promise.resolve(result)
+          .then((id) => {
+            if (id) {
+              slShapeId = id;
+              lastSlPrice = price;
+              post({ type: 'SL_MOVED', slPrice: price });
+            }
+          })
+          .catch(() => {});
         return true;
       }
     } catch (e) {
@@ -130,25 +101,23 @@
   }
 
   function spawnSlLine(price) {
-    if (!spawnOrderLine(price)) {
-      spawnShapeLine(price);
-    }
+    spawnShapeLine(price);
   }
 
   // ── Remove SL Line ───────────────────────────────────────────────────────
 
   function removeSlLine() {
     const chart = getChart();
-    if (slOrderLine) {
-      try { slOrderLine.remove(); } catch (_) {}
-      slOrderLine = null;
-    }
     if (slShapeId && chart) {
-      Promise.resolve(slShapeId).then((id) => {
-        if (id) {
-          try { chart.removeEntity(id); } catch (_) {}
-        }
-      }).catch(() => {});
+      Promise.resolve(slShapeId)
+        .then((id) => {
+          if (id) {
+            try {
+              chart.removeEntity(id);
+            } catch (_) {}
+          }
+        })
+        .catch(() => {});
       slShapeId = null;
     }
     // Safety net: remove any leftover 'EXT SL' horizontal_line shapes on the chart
@@ -158,9 +127,10 @@
         for (const s of shapes) {
           try {
             const shapeApi = chart.getShapeById(s.id);
-            const props = shapeApi && typeof shapeApi.getProperties === 'function'
-              ? shapeApi.getProperties()
-              : null;
+            const props =
+              shapeApi && typeof shapeApi.getProperties === 'function'
+                ? shapeApi.getProperties()
+                : null;
             if (props && props.text === 'EXT SL') {
               chart.removeEntity(s.id);
             }
@@ -174,9 +144,6 @@
   // ── Read SL Price ─────────────────────────────────────────────────────────
 
   function readSlPriceFromLine() {
-    if (slOrderLine) {
-      try { return slOrderLine.getPrice(); } catch (_) {}
-    }
     if (slShapeId) {
       const chart = getChart();
       if (chart) {
@@ -204,7 +171,7 @@
       type: 'TV_STATE',
       connected: chartReady,
       symbol: lastSymbol,
-      slPrice: lastSlPrice
+      slPrice: lastSlPrice,
     });
   }
 
@@ -221,6 +188,18 @@
           chartReady = true;
           lastSymbol = readSymbol();
           console.log('[TS Risk] Chart ready, symbol:', lastSymbol);
+
+          // Remove any leftover EXT SL lines restored from saved chart layout on refresh
+          if (!initialCleanupCancelled) {
+            removeSlLine();
+            setTimeout(() => {
+              if (!initialCleanupCancelled) removeSlLine();
+            }, 600);
+            setTimeout(() => {
+              if (!initialCleanupCancelled) removeSlLine();
+            }, 1800);
+          }
+
           broadcastState();
         });
       } catch (_) {
@@ -258,7 +237,7 @@
           onWidgetReady(instance);
         }
         return instance;
-      }
+      },
     });
 
     WrappedWidget.__TS_RISK_WRAPPED__ = true;
@@ -282,13 +261,15 @@
     try {
       Object.defineProperty(window, 'TradingView', {
         configurable: true,
-        get() { return _tv; },
+        get() {
+          return _tv;
+        },
         set(val) {
           _tv = val;
           if (val && val.widget) {
             interceptConstructor(window);
           }
-        }
+        },
       });
     } catch (_) {
       // Some environments don't allow defineProperty on window; fall through to polling
@@ -305,7 +286,9 @@
   function pollForWidget() {
     if (tvWidget && chartReady) return; // already captured
     if (pollCount >= MAX_POLLS) {
-      console.log('[TS Risk] Polling timed out, widget not found in this frame');
+      console.log(
+        '[TS Risk] Polling timed out, widget not found in this frame'
+      );
       return;
     }
     pollCount++;
@@ -317,7 +300,11 @@
     for (const key of Object.keys(window)) {
       try {
         const obj = window[key];
-        if (obj && typeof obj === 'object' && typeof obj.activeChart === 'function') {
+        if (
+          obj &&
+          typeof obj === 'object' &&
+          typeof obj.activeChart === 'function'
+        ) {
           candidates.push(obj);
         }
       } catch (_) {}
@@ -325,7 +312,10 @@
 
     // Also check common TradingView patterns
     try {
-      if (window.tvWidget && typeof window.tvWidget.activeChart === 'function') {
+      if (
+        window.tvWidget &&
+        typeof window.tvWidget.activeChart === 'function'
+      ) {
         candidates.push(window.tvWidget);
       }
     } catch (_) {}
@@ -345,7 +335,11 @@
           for (const key of Object.keys(iw)) {
             try {
               const obj = iw[key];
-              if (obj && typeof obj === 'object' && typeof obj.activeChart === 'function') {
+              if (
+                obj &&
+                typeof obj === 'object' &&
+                typeof obj.activeChart === 'function'
+              ) {
                 candidates.push(obj);
               }
             } catch (_) {}
@@ -354,7 +348,9 @@
           if (iw.TradingView) {
             interceptConstructor(iw);
           }
-        } catch (_) { /* cross-origin iframe */ }
+        } catch (_) {
+          /* cross-origin iframe */
+        }
       }
     } catch (_) {}
 
@@ -406,5 +402,8 @@
 
   setInterval(broadcastState, 250);
 
-  console.log('[TS Risk] tv-hook.js loaded in', window === window.top ? 'TOP' : 'IFRAME');
+  console.log(
+    '[TS Risk] tv-hook.js loaded in',
+    window === window.top ? 'TOP' : 'IFRAME'
+  );
 })();

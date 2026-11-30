@@ -242,10 +242,14 @@
   function detectActiveSide(buyBtn, sellBtn) {
     if (!buyBtn && !sellBtn) return 'BUY'; // default
 
-    const isActive = (btn) => {
+    const parseRgb = (colorStr) => {
+      const m = (colorStr || '').match(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i);
+      return m ? [+m[1], +m[2], +m[3]] : null;
+    };
+
+    const isActive = (btn, expectedColor) => {
       if (!btn) return false;
       const style = window.getComputedStyle(btn);
-      const bg = style.backgroundColor;
       const cls = btn.className || '';
       const ariaPressed = btn.getAttribute('aria-pressed');
       const ariaSelected = btn.getAttribute('aria-selected');
@@ -258,15 +262,20 @@
       // Check for "active" in class name (common React pattern)
       if (/active|selected|current|pressed/i.test(cls)) return true;
 
-      // Check background color brightness — active buttons tend to be more vivid
-      // This is a heuristic fallback
+      // Check border/background color hue (greenish for Buy, reddish for Sell)
+      for (const c of [style.borderColor, style.backgroundColor]) {
+        const rgb = parseRgb(c);
+        if (!rgb) continue;
+        const [r, g] = rgb;
+        if (expectedColor === 'green' && g > r + 20) return true;
+        if (expectedColor === 'red' && r > g + 20) return true;
+      }
+
       return false;
     };
 
-    // If both have similar styling, check which one has a bolder appearance
-    // by comparing opacity, background, etc.
-    const buyActive = isActive(buyBtn);
-    const sellActive = isActive(sellBtn);
+    const buyActive = isActive(buyBtn, 'green');
+    const sellActive = isActive(sellBtn, 'red');
 
     if (buyActive && !sellActive) return 'BUY';
     if (sellActive && !buyActive) return 'SELL';
@@ -497,6 +506,7 @@
       reason: 'Initializing...',
     },
     slLineSpawned: false,
+    lastAutoClickedSide: null,
   };
 
   // ════════════════════════════════════════════════════════════════════════════
@@ -894,6 +904,7 @@
     state.slLineSpawned = false;
     state.tvSlPrice = NaN;
     state.slPrice = NaN;
+    state.lastAutoClickedSide = null;
     if (refs.slActionBtn) {
       refs.slActionBtn.textContent = 'Drop SL';
       refs.slActionBtn.classList.remove('danger');
@@ -1048,6 +1059,16 @@
     // Temporarily set entryPrice to refPrice so getActiveSide() can compare SL vs entry
     state.entryPrice = refPrice;
     const side = getActiveSide();
+
+    // Auto-select Buy / Sell button in TradeSea's order panel when SL is active
+    if (Number.isFinite(state.slPrice) && Number.isFinite(refPrice)) {
+      const targetBtn = side === 'BUY' ? buyBtn : sellBtn;
+      if (targetBtn && state.detectedSide !== side) {
+        targetBtn.click();
+        state.lastAutoClickedSide = side;
+        state.detectedSide = side;
+      }
+    }
 
     // Now set the proper entry price based on resolved side
     if (side === 'BUY') {
