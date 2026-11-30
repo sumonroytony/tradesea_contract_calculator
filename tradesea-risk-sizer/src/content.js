@@ -262,8 +262,13 @@
       // Check for "active" in class name (common React pattern)
       if (/active|selected|current|pressed/i.test(cls)) return true;
 
-      // Check border/background color hue (greenish for Buy, reddish for Sell)
-      for (const c of [style.borderColor, style.backgroundColor]) {
+      // Check border/background/shadow/text color hue (greenish for Buy, reddish for Sell)
+      for (const c of [
+        style.borderColor,
+        style.backgroundColor,
+        style.boxShadow,
+        style.color,
+      ]) {
         const rgb = parseRgb(c);
         if (!rgb) continue;
         const [r, g] = rgb;
@@ -284,7 +289,7 @@
     if (document.activeElement === buyBtn) return 'BUY';
     if (document.activeElement === sellBtn) return 'SELL';
 
-    return 'BUY'; // default
+    return null;
   }
 
   /**
@@ -1007,7 +1012,7 @@
     }
 
     // Fallback to DOM-detected side from Buy/Sell button state
-    return state.detectedSide;
+    return state.detectedSide || 'BUY';
   }
 
   // ════════════════════════════════════════════════════════════════════════════
@@ -1063,7 +1068,10 @@
     // Auto-select Buy / Sell button in TradeSea's order panel when SL is active
     if (Number.isFinite(state.slPrice) && Number.isFinite(refPrice)) {
       const targetBtn = side === 'BUY' ? buyBtn : sellBtn;
-      if (targetBtn && state.detectedSide !== side) {
+      const needsSwitch =
+        state.lastAutoClickedSide !== side ||
+        (state.detectedSide !== null && state.detectedSide !== side);
+      if (targetBtn && needsSwitch) {
         targetBtn.click();
         state.lastAutoClickedSide = side;
         state.detectedSide = side;
