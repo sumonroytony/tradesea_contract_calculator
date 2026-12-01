@@ -129,36 +129,42 @@
    * NEVER matches DOM/Scalp one-click execution buttons (e.g. "Buy Mkt", "Sell Mkt").
    */
   function findTradeButtons() {
+    // Confirm we are on the two-step "Order" tab (not DOM or Scalp)
+    const orderTabBtn = document.querySelector(
+      'button[role="tab"][title="Orderpad mode Order"]'
+    );
+    const isOrderTabActive = orderTabBtn
+      ? orderTabBtn.getAttribute('aria-selected') === 'true'
+      : !!(
+          findByText('order type', ['span', 'div', 'label', 'p']) &&
+          findByText('confirm', ['button'])
+        );
+
     const allButtons = document.querySelectorAll('button');
     let buyBtn = null;
     let sellBtn = null;
 
     for (const btn of allButtons) {
-      const text = (btn.textContent || '').replace(/\s+/g, ' ').trim().toLowerCase();
+      const text = (btn.textContent || '')
+        .replace(/\s+/g, '')
+        .trim()
+        .toLowerCase();
       if (!text || text.length >= 60) continue;
 
       // Reject any instant-execution or action button
-      if (/\b(mkt|market|limit|stop|cancel|flatten|close|reverse)\b/.test(text)) {
+      if (/(mkt|market|limit|stop|cancel|flatten|close|reverse)/.test(text)) {
         continue;
       }
 
-      // Order-tab side selectors always show "BID <price>" or "ASK <price>"
-      const hasBidAskQuote = /\b(bid|ask)\b/.test(text) && /\d/.test(text);
-      if (!hasBidAskQuote) continue;
-
-      if (/\bbuy\b/.test(text) && !buyBtn) {
+      // Order-tab side selectors have concatenated span text like "buybid27144.00" / "sellask27144.50"
+      if (text.startsWith('buy') && text.includes('bid') && /\d/.test(text) && !buyBtn) {
         buyBtn = btn;
-      } else if (/\bsell\b/.test(text) && !sellBtn) {
+      } else if (text.startsWith('sell') && text.includes('ask') && /\d/.test(text) && !sellBtn) {
         sellBtn = btn;
       }
     }
 
-    // Extra safety check: confirm the two-step Order ticket ("Order type" or "Confirm" button) is present
-    const hasOrderTicket =
-      !!findByText('order type', ['span', 'div', 'label', 'p']) ||
-      !!findByText('confirm', ['button']);
-
-    const isSafeOrderToggle = !!(buyBtn && sellBtn && hasOrderTicket);
+    const isSafeOrderToggle = !!(buyBtn && sellBtn && isOrderTabActive);
 
     return {
       buyBtn,
@@ -181,27 +187,24 @@
   }
 
   /**
-   * Extract BID/ASK prices from the buy/sell buttons.
-   * TradeSea often shows the price inside the button text.
+   * Extract BID/ASK prices from the buy/sell buttons by matching their BID/ASK labels.
    */
   function scrapePricesFromButtons(buyBtn, sellBtn) {
     let bid = NaN;
     let ask = NaN;
 
-    if (buyBtn) {
-      // The buy button typically shows the Ask price
-      // Look for numeric content within the button
-      const nums = extractNumbers(buyBtn);
-      if (nums.length > 0) {
-        // Usually the last large number is the price
-        ask = findLikelyPrice(nums);
-      }
-    }
+    for (const btn of [buyBtn, sellBtn]) {
+      if (!btn) continue;
+      const text = (btn.textContent || '').toLowerCase();
+      const nums = extractNumbers(btn);
+      if (nums.length === 0) continue;
+      const price = findLikelyPrice(nums);
+      if (!Number.isFinite(price)) continue;
 
-    if (sellBtn) {
-      const nums = extractNumbers(sellBtn);
-      if (nums.length > 0) {
-        bid = findLikelyPrice(nums);
+      if (text.includes('ask')) {
+        ask = price;
+      } else if (text.includes('bid')) {
+        bid = price;
       }
     }
 
