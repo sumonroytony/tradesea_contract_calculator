@@ -82,6 +82,7 @@
         }
       );
       if (result) {
+        lastSlPrice = price;
         // TradingView v20+ returns a Promise<EntityId>; older versions return EntityId directly
         Promise.resolve(result)
           .then((id) => {
@@ -101,7 +102,35 @@
   }
 
   function spawnSlLine(price) {
-    spawnShapeLine(price);
+    let targetPrice = price;
+    if (!Number.isFinite(targetPrice)) {
+      const chart = getChart();
+      if (chart) {
+        try {
+          const panes = chart.getPanes && chart.getPanes();
+          const mainPane = panes && panes[0];
+          const scales =
+            mainPane &&
+            mainPane.getRightPriceScales &&
+            mainPane.getRightPriceScales();
+          const scale = scales && scales[0];
+          const range =
+            scale && scale.getVisiblePriceRange && scale.getVisiblePriceRange();
+          if (
+            range &&
+            Number.isFinite(range.from) &&
+            Number.isFinite(range.to)
+          ) {
+            targetPrice = (range.from + range.to) / 2;
+          }
+        } catch (_) {}
+      }
+    }
+    if (!Number.isFinite(targetPrice)) {
+      console.warn('[TS Risk] Cannot spawn SL line — no valid price');
+      return;
+    }
+    spawnShapeLine(targetPrice);
   }
 
   // ── Remove SL Line ───────────────────────────────────────────────────────
@@ -144,21 +173,57 @@
   // ── Read SL Price ─────────────────────────────────────────────────────────
 
   function readSlPriceFromLine() {
+    const chart = getChart();
+    if (!chart) return NaN;
+
     if (slShapeId) {
-      const chart = getChart();
-      if (chart) {
-        try {
-          const pts = chart.getShapeById(slShapeId).getPoints();
-          if (pts && pts.length > 0) return pts[0].price;
-        } catch (_) {}
-      }
+      try {
+        const shapeApi = chart.getShapeById(slShapeId);
+        const pts = shapeApi && shapeApi.getPoints();
+        if (pts && pts.length > 0 && Number.isFinite(pts[0].price)) {
+          return pts[0].price;
+        }
+      } catch (_) {}
     }
+
+    // Fallback: recover 'EXT SL' shape if slShapeId became stale
+    if (typeof chart.getAllShapes === 'function') {
+      try {
+        const shapes = chart.getAllShapes();
+        for (let i = shapes.length - 1; i >= 0; i--) {
+          const s = shapes[i];
+          try {
+            const shapeApi = chart.getShapeById(s.id);
+            const props =
+              shapeApi && typeof shapeApi.getProperties === 'function'
+                ? shapeApi.getProperties()
+                : null;
+            if (props && props.text === 'EXT SL') {
+              const pts = shapeApi.getPoints();
+              if (pts && pts.length > 0 && Number.isFinite(pts[0].price)) {
+                slShapeId = s.id;
+                return pts[0].price;
+              }
+            }
+          } catch (_) {}
+        }
+      } catch (_) {}
+    }
+
     return NaN;
   }
 
   // ── State Broadcasting ────────────────────────────────────────────────────
 
   function broadcastState() {
+    if (chartReady && !getChart()) {
+      // Widget was unmounted/destroyed (e.g. React re-render); re-discover it
+      chartReady = false;
+      tvWidget = null;
+      pollCount = 0;
+      setTimeout(pollForWidget, 500);
+    }
+
     const sym = readSymbol();
     if (sym) lastSymbol = sym;
 
@@ -378,10 +443,8 @@
 
     switch (command) {
       case 'SPAWN_SL_LINE': {
-        const price = payload && payload.price;
-        if (Number.isFinite(price)) {
-          spawnSlLine(price);
-        }
+        const price = payload ? payload.price : null;
+        spawnSlLine(price);
         break;
       }
 

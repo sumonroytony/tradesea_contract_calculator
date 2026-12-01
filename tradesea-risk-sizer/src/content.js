@@ -75,16 +75,23 @@
     tagNames = ['button', 'span', 'div', 'label', 'p', 'h1', 'h2', 'h3', 'h4']
   ) {
     const lower = text.toLowerCase();
+    let fallbackMatch = null;
     for (const tag of tagNames) {
       const els = document.querySelectorAll(tag);
       for (const el of els) {
-        const t = (el.textContent || '').trim().toLowerCase();
-        if (t === lower || t.includes(lower)) {
+        const t = (el.textContent || '').replace(/\s+/g, ' ').trim().toLowerCase();
+        if (t === lower) {
           return el;
+        }
+        if (t.includes(lower) && el.children.length === 0) {
+          return el;
+        }
+        if (!fallbackMatch && t.includes(lower) && t.length < 80) {
+          fallbackMatch = el;
         }
       }
     }
-    return null;
+    return fallbackMatch;
   }
 
   /**
@@ -118,7 +125,8 @@
   }
 
   /**
-   * Find the buy/sell buttons by text content and color/styling.
+   * Find the Order-tab Buy/Sell side-selector buttons ONLY.
+   * NEVER matches DOM/Scalp one-click execution buttons (e.g. "Buy Mkt", "Sell Mkt").
    */
   function findTradeButtons() {
     const allButtons = document.querySelectorAll('button');
@@ -126,18 +134,37 @@
     let sellBtn = null;
 
     for (const btn of allButtons) {
-      const text = (btn.textContent || '').trim().toLowerCase();
-      // Look for buttons that contain "buy" or "sell" (but not tiny icon buttons)
-      if (text.length < 20) {
-        if (text.includes('buy') && !buyBtn) {
-          buyBtn = btn;
-        } else if (text.includes('sell') && !sellBtn) {
-          sellBtn = btn;
-        }
+      const text = (btn.textContent || '').replace(/\s+/g, ' ').trim().toLowerCase();
+      if (!text || text.length >= 60) continue;
+
+      // Reject any instant-execution or action button
+      if (/\b(mkt|market|limit|stop|cancel|flatten|close|reverse)\b/.test(text)) {
+        continue;
+      }
+
+      // Order-tab side selectors always show "BID <price>" or "ASK <price>"
+      const hasBidAskQuote = /\b(bid|ask)\b/.test(text) && /\d/.test(text);
+      if (!hasBidAskQuote) continue;
+
+      if (/\bbuy\b/.test(text) && !buyBtn) {
+        buyBtn = btn;
+      } else if (/\bsell\b/.test(text) && !sellBtn) {
+        sellBtn = btn;
       }
     }
 
-    return { buyBtn, sellBtn };
+    // Extra safety check: confirm the two-step Order ticket ("Order type" or "Confirm" button) is present
+    const hasOrderTicket =
+      !!findByText('order type', ['span', 'div', 'label', 'p']) ||
+      !!findByText('confirm', ['button']);
+
+    const isSafeOrderToggle = !!(buyBtn && sellBtn && hasOrderTicket);
+
+    return {
+      buyBtn,
+      sellBtn,
+      isSafeOrderToggle,
+    };
   }
 
   /**
@@ -199,10 +226,10 @@
    * (Typically > 100 for indices, > 1000 for gold, etc.)
    */
   function findLikelyPrice(nums) {
-    // Filter to reasonable price ranges and pick the largest
-    const candidates = nums.filter((n) => n > 10);
-    if (candidates.length === 0) return nums[nums.length - 1] || NaN;
-    return candidates[candidates.length - 1]; // last one is typically the price
+    // Filter to positive numbers and pick the last (typically the quoted price)
+    const candidates = nums.filter((n) => n > 0);
+    if (candidates.length === 0) return NaN;
+    return candidates[candidates.length - 1];
   }
 
   /**
@@ -222,14 +249,14 @@
       for (const s of spans) {
         if (s === el) continue;
         const p = parsePrice(s);
-        if (Number.isFinite(p) && p > 10) return p;
+        if (Number.isFinite(p) && p > 0) return p;
       }
 
       // Try next sibling
       let next = el.nextElementSibling;
       while (next) {
         const p = parsePrice(next);
-        if (Number.isFinite(p) && p > 10) return p;
+        if (Number.isFinite(p) && p > 0) return p;
         next = next.nextElementSibling;
       }
     }
@@ -243,7 +270,9 @@
     if (!buyBtn && !sellBtn) return 'BUY'; // default
 
     const parseRgb = (colorStr) => {
-      const m = (colorStr || '').match(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i);
+      const m = (colorStr || '').match(
+        /rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i
+      );
       return m ? [+m[1], +m[2], +m[3]] : null;
     };
 
@@ -419,7 +448,11 @@
     // Buffer rule: if (N contracts risk) <= (risk + buffer), allow N; otherwise floor down
     let qty = Math.floor((risk + buffer) / riskPerContract);
     let capped = false;
-    if (Number.isFinite(maxContracts) && maxContracts > 0 && qty > maxContracts) {
+    if (
+      Number.isFinite(maxContracts) &&
+      maxContracts > 0 &&
+      qty > maxContracts
+    ) {
       qty = maxContracts;
       capped = true;
     }
@@ -542,7 +575,8 @@
         )
           state.updateInterval = saved.updateInterval;
         if (saved.running !== undefined) state.running = !!saved.running;
-        if (saved.hudVisible !== undefined) state.hudVisible = !!saved.hudVisible;
+        if (saved.hudVisible !== undefined)
+          state.hudVisible = !!saved.hudVisible;
         if (Number.isFinite(saved.hudX)) state.hudX = saved.hudX;
         if (Number.isFinite(saved.hudY)) state.hudY = saved.hudY;
       }
@@ -885,15 +919,34 @@
   }
 
   function dropSlLine() {
-    const activeSide = getActiveSide();
-    const entry = state.entryPrice;
+    let entry = state.entryPrice;
+    // Scrape prices on-demand if updateLoop hasn't run yet (e.g. before ▶ Start)
     if (!Number.isFinite(entry)) {
-      console.warn('[TS Risk] Cannot drop SL line — no entry price');
-      return false;
+      const { buyBtn, sellBtn } = findTradeButtons();
+      const { bid, ask } = scrapePricesFromButtons(buyBtn, sellBtn);
+      const mp = scrapeMarketPrice();
+      if (Number.isFinite(bid)) state.bidPrice = bid;
+      if (Number.isFinite(ask)) state.askPrice = ask;
+      if (Number.isFinite(mp)) state.marketPrice = mp;
+      entry = Number.isFinite(ask)
+        ? ask
+        : Number.isFinite(bid)
+        ? bid
+        : Number.isFinite(mp)
+        ? mp
+        : NaN;
+      if (Number.isFinite(entry)) state.entryPrice = entry;
     }
+
+    const activeSide = getActiveSide();
     const inst = getActiveInstrument();
     const offset = inst ? inst.tickSize * 20 : 2;
-    const slPrice = activeSide === 'BUY' ? entry - offset : entry + offset;
+    const slPrice = Number.isFinite(entry)
+      ? activeSide === 'BUY'
+        ? entry - offset
+        : entry + offset
+      : null;
+
     postToTvHook('SPAWN_SL_LINE', { price: slPrice });
     state.slLineSpawned = true;
     if (refs.slActionBtn) {
@@ -1021,112 +1074,115 @@
 
   function updateLoop() {
     if (!state.running) return;
+    try {
+      // 1. Detect instrument from DOM
+      const domSymbol = detectSymbolFromDOM();
+      if (domSymbol) state.detectedInstrument = domSymbol;
 
-    // 1. Detect instrument from DOM
-    const domSymbol = detectSymbolFromDOM();
-    if (domSymbol) state.detectedInstrument = domSymbol;
-
-    // Also try from TV hook symbol
-    if (state.tvSymbol) {
-      const tvSym = normalizeSymbol(state.tvSymbol);
-      if (tvSym) state.detectedInstrument = tvSym;
-    }
-
-    // 2. Find trade buttons and detect side from DOM (fallback)
-    const { buyBtn, sellBtn } = findTradeButtons();
-    state.detectedSide = detectActiveSide(buyBtn, sellBtn);
-
-    // 3. Scrape prices
-    const { bid, ask } = scrapePricesFromButtons(buyBtn, sellBtn);
-    if (Number.isFinite(bid)) state.bidPrice = bid;
-    if (Number.isFinite(ask)) state.askPrice = ask;
-
-    const mp = scrapeMarketPrice();
-    if (Number.isFinite(mp)) state.marketPrice = mp;
-
-    // 4. SL price from TV hook
-    if (Number.isFinite(state.tvSlPrice)) {
-      state.slPrice = state.tvSlPrice;
-    }
-
-    // 5. Determine side — when AUTO, compare SL against live bid/ask (fallback to marketPrice)
-    const refPrice =
-      Number.isFinite(state.askPrice) && Number.isFinite(state.bidPrice)
-        ? (state.askPrice + state.bidPrice) / 2
-        : Number.isFinite(state.askPrice)
-        ? state.askPrice
-        : Number.isFinite(state.bidPrice)
-        ? state.bidPrice
-        : Number.isFinite(state.marketPrice)
-        ? state.marketPrice
-        : NaN;
-
-    // Temporarily set entryPrice to refPrice so getActiveSide() can compare SL vs entry
-    state.entryPrice = refPrice;
-    const side = getActiveSide();
-
-    // Auto-select Buy / Sell button in TradeSea's order panel when SL is active
-    if (Number.isFinite(state.slPrice) && Number.isFinite(refPrice)) {
-      const targetBtn = side === 'BUY' ? buyBtn : sellBtn;
-      const needsSwitch =
-        state.lastAutoClickedSide !== side ||
-        (state.detectedSide !== null && state.detectedSide !== side);
-      if (targetBtn && needsSwitch) {
-        targetBtn.click();
-        state.lastAutoClickedSide = side;
-        state.detectedSide = side;
+      // Also try from TV hook symbol
+      if (state.tvSymbol) {
+        const tvSym = normalizeSymbol(state.tvSymbol);
+        if (tvSym) state.detectedInstrument = tvSym;
       }
-    }
 
-    // Now set the proper entry price based on resolved side
-    if (side === 'BUY') {
-      state.entryPrice = Number.isFinite(state.askPrice)
-        ? state.askPrice
-        : Number.isFinite(state.marketPrice)
-        ? state.marketPrice
-        : NaN;
-    } else {
-      state.entryPrice = Number.isFinite(state.bidPrice)
-        ? state.bidPrice
-        : Number.isFinite(state.marketPrice)
-        ? state.marketPrice
-        : NaN;
-    }
+      // 2. Find trade buttons and detect side from DOM (fallback)
+      const { buyBtn, sellBtn, isSafeOrderToggle } = findTradeButtons();
+      state.detectedSide = detectActiveSide(buyBtn, sellBtn);
 
-    // 6. Calculate
-    const inst = getActiveInstrument();
-    const maxContracts =
-      state.maxMiniContracts > 0
-        ? Math.floor(state.maxMiniContracts * (inst.isMicro ? 10 : 1))
-        : 0;
-    const calc = calculateContracts({
-      entryPrice: state.entryPrice,
-      slPrice: state.slPrice,
-      side: side,
-      risk: state.risk,
-      buffer: state.buffer,
-      pointValue: inst.pointValue,
-      tickSize: inst.tickSize,
-      maxContracts,
-    });
-    state.lastCalc = calc;
+      // 3. Scrape prices
+      const { bid, ask } = scrapePricesFromButtons(buyBtn, sellBtn);
+      if (Number.isFinite(bid)) state.bidPrice = bid;
+      if (Number.isFinite(ask)) state.askPrice = ask;
 
-    // 7. Update HUD readout
-    updateReadout(calc, side);
+      const mp = scrapeMarketPrice();
+      if (Number.isFinite(mp)) state.marketPrice = mp;
 
-    // 8. Auto-fill quantity
-    if (state.autoSync && calc.valid) {
-      const qtyInput =
-        findInputNearLabel('Quantity') ||
-        findInputNearLabel('Qty') ||
-        findInputNearLabel('Size');
-      if (qtyInput && document.activeElement !== qtyInput) {
-        setReactInputValue(qtyInput, calc.qty);
+      // 4. SL price from TV hook
+      if (Number.isFinite(state.tvSlPrice)) {
+        state.slPrice = state.tvSlPrice;
       }
-    }
 
-    // 9. Update instrument display
-    updateInstrumentDisplay();
+      // 5. Determine side — when AUTO, compare SL against live bid/ask (fallback to marketPrice)
+      const refPrice =
+        Number.isFinite(state.askPrice) && Number.isFinite(state.bidPrice)
+          ? (state.askPrice + state.bidPrice) / 2
+          : Number.isFinite(state.askPrice)
+          ? state.askPrice
+          : Number.isFinite(state.bidPrice)
+          ? state.bidPrice
+          : Number.isFinite(state.marketPrice)
+          ? state.marketPrice
+          : NaN;
+
+      // Temporarily set entryPrice to refPrice so getActiveSide() can compare SL vs entry
+      state.entryPrice = refPrice;
+      const side = getActiveSide();
+
+      // Auto-select Buy / Sell side-selector ONLY when on the two-step Order ticket tab
+      if (isSafeOrderToggle && Number.isFinite(state.slPrice) && Number.isFinite(refPrice)) {
+        const targetBtn = side === 'BUY' ? buyBtn : sellBtn;
+        const needsSwitch =
+          state.lastAutoClickedSide !== side ||
+          (state.detectedSide !== null && state.detectedSide !== side);
+        if (targetBtn && needsSwitch) {
+          targetBtn.click();
+          state.lastAutoClickedSide = side;
+          state.detectedSide = side;
+        }
+      }
+
+      // Now set the proper entry price based on resolved side
+      if (side === 'BUY') {
+        state.entryPrice = Number.isFinite(state.askPrice)
+          ? state.askPrice
+          : Number.isFinite(state.marketPrice)
+          ? state.marketPrice
+          : NaN;
+      } else {
+        state.entryPrice = Number.isFinite(state.bidPrice)
+          ? state.bidPrice
+          : Number.isFinite(state.marketPrice)
+          ? state.marketPrice
+          : NaN;
+      }
+
+      // 6. Calculate
+      const inst = getActiveInstrument();
+      const maxContracts =
+        state.maxMiniContracts > 0
+          ? Math.floor(state.maxMiniContracts * (inst.isMicro ? 10 : 1))
+          : 0;
+      const calc = calculateContracts({
+        entryPrice: state.entryPrice,
+        slPrice: state.slPrice,
+        side: side,
+        risk: state.risk,
+        buffer: state.buffer,
+        pointValue: inst.pointValue,
+        tickSize: inst.tickSize,
+        maxContracts,
+      });
+      state.lastCalc = calc;
+
+      // 7. Update HUD readout
+      updateReadout(calc, side);
+
+      // 8. Auto-fill quantity
+      if (state.autoSync && calc.valid) {
+        const qtyInput =
+          findInputNearLabel('Quantity') ||
+          findInputNearLabel('Qty') ||
+          findInputNearLabel('Size');
+        if (qtyInput && document.activeElement !== qtyInput) {
+          setReactInputValue(qtyInput, calc.qty);
+        }
+      }
+
+      // 9. Update instrument display
+      updateInstrumentDisplay();
+    } catch (err) {
+      console.warn('[TS Risk] updateLoop error:', err);
+    }
   }
 
   function updateReadout(calc, side) {
@@ -1403,10 +1459,7 @@
     if (next.sideMode !== undefined) state.sideMode = next.sideMode;
     if (Number.isFinite(next.risk)) state.risk = next.risk;
     if (Number.isFinite(next.buffer)) state.buffer = next.buffer;
-    if (
-      Number.isFinite(next.maxMiniContracts) &&
-      next.maxMiniContracts >= 0
-    ) {
+    if (Number.isFinite(next.maxMiniContracts) && next.maxMiniContracts >= 0) {
       state.maxMiniContracts = next.maxMiniContracts;
     }
     if (next.autoSync !== undefined) state.autoSync = !!next.autoSync;
